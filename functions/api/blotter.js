@@ -1,5 +1,6 @@
 import { requireSession } from './_auth.js';
 import { getTodayCST, jsonResponse } from './_flock.js';
+import { shareOnX } from './_x.js';
 
 export const BLOTTER_OUTCOMES = ['Fled the scene', 'Still at large', 'Apprehended', 'Warning issued', 'Case closed'];
 
@@ -43,10 +44,16 @@ export async function onRequestPost(context) {
         const description = String(body.description || '').trim();
         if (!body.date || !description) return jsonResponse({ error: 'Date and what happened are required' }, 400);
         const clean = value => (String(value || '').trim() || null);
+        const entry = {
+            date: body.date, time: clean(body.time), suspect: clean(body.suspect), description,
+            outcome: BLOTTER_OUTCOMES.includes(body.outcome) ? body.outcome : null
+        };
         const result = await db.prepare(`
             INSERT INTO blotter (date, time, suspect, description, outcome) VALUES (?, ?, ?, ?, ?)
-        `).bind(body.date, clean(body.time), clean(body.suspect), description, BLOTTER_OUTCOMES.includes(body.outcome) ? body.outcome : null).run();
-        return jsonResponse({ success: true, id: result.meta.last_row_id });
+        `).bind(entry.date, entry.time, entry.suspect, entry.description, entry.outcome).run();
+        const id = result.meta.last_row_id;
+        context.waitUntil(shareOnX(context.env, 'blotter', id, { id, ...entry }));
+        return jsonResponse({ success: true, id });
     } catch (error) {
         return jsonResponse({ error: error.message }, 500);
     }

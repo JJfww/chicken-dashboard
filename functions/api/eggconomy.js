@@ -1,4 +1,5 @@
 import { generateJson } from './_ai.js';
+import { shareOnX } from './_x.js';
 import { computeStreak, getTodayCST, isLayer, jsonResponse, loadChickens, shiftDate } from './_flock.js';
 
 // Real egg counts under satirical economic labels. Indicators use rolling 7-day windows;
@@ -218,6 +219,7 @@ export async function onRequestGet(context) {
                 await db.prepare('INSERT OR IGNORE INTO market_reports (week_start, headline, body) VALUES (?, ?, ?)')
                     .bind(weekStart, generated.headline, generated.body).run();
                 report = await db.prepare('SELECT week_start, headline, body FROM market_reports WHERE week_start = ?').bind(weekStart).first();
+                if (report) context.waitUntil(shareOnX(context.env, 'eggconomy', weekStart, report));
             } catch (error) {
                 report = null;
             }

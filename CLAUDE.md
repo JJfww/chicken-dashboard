@@ -66,6 +66,7 @@ The D1 database contains these tables:
 - `egg_outflows`: Where eggs went (date, kind `eaten`/`given`/`dogs`, count, notes), plus `stock` rows that record eggs on hand. National Reserves = latest stock count + eggs laid after that day − eggs out logged after the count. Logged from the admin Log tab (Eggs Out card)
 - `market_reports`: Weekly Eggconomy market report (one row per `week_start`, which holds the Friday it was published; covers the seven days before it, Friday-Thursday). Hens' stock symbols live in `chickens.ticker`
 - `recipes`: Weekly egg recipe for "Clucky's Kitchen" (one row per `week_start`, Monday, Central time; `ingredients`/`steps` are JSON arrays)
+- `social_posts`: Posts sent to X as @cluckingtimes (kind `dispatch`/`eggconomy`/`blotter`/`photo`/`video`, ref_key, text, X post_id, status pending/posted/failed, error). UNIQUE (kind, ref_key) so nothing is posted twice; a failed post is not retried automatically
 - `meter_entries`: Generic daily meters (meter key, date, score 0-5, notes). Meter definitions live in `functions/api/_meters.js` (Rudy meter and chick milestones are retired; set `active: true` on a new meter to show its form in admin). Older meter entries were stored as `RUDY_METER::`/`CHICK_MILESTONE::` prefixed notes; those rows remain but are filtered out of notes everywhere.
 
 Schema changes are applied with SQL scripts in `scripts/` (e.g. `scripts/2026-11-04-flock-profiles.sql`); `schema.sql` is the original baseline only.
@@ -314,6 +315,11 @@ The `chicken-scheduler` Cloudflare Worker (`scheduler/`, deploy with `npx wrangl
 - **Wednesday 9:30 PM**: midweek edition of the blog (Monday-Wednesday)
 - **Friday 6 AM**: requests `/api/eggconomy` so the market report is written
 The Worker authenticates to `/api/blog/scheduled` with the `SCHEDULER_TOKEN` secret, set on both the Worker and the Pages project. Daily logs (eggs, blotter, photos, notes) update the site live. The admin Auto-Generate button still drafts a single-day post for review. To post a missed edition, run the `scheduled-updates.yml` workflow by hand with a date (it uses `WEATHER_LOG_TOKEN`).
+
+### Posting to X (@cluckingtimes)
+`functions/api/_x.js` posts automatically, with no approval step, when something new is published: a scheduled dispatch (`/api/blog/scheduled`), the Friday market report (first `/api/eggconomy` request on or after Friday), and each new Palace Blotter entry. Recipes are not posted. Photos and videos post only when "Also post to X" is checked on the admin upload form; that post happens during the upload request (`shareMediaOnX`) so the admin page shows whether it worked. Photos go up as a browser-made JPEG copy (X's limit is 5 MB); videos are streamed from R2 in 4 MB chunks through X's chunked media upload. Clucky writes the post text via OpenRouter (falls back to the title) and a link to the item is appended. It runs in `context.waitUntil`, so a failed post never breaks the page; check `social_posts` for failures. Manual admin blog posts and Auto-Generate drafts are not posted.
+- Secrets on the Pages project: `X_API_KEY`, `X_API_SECRET` (the developer app's OAuth 1.0a consumer keys) and `X_ACCESS_TOKEN`, `X_ACCESS_SECRET` (@cluckingtimes's token). The developer app is owned by a different X account, so the token comes from `node scripts/x-authorize.mjs` (PIN-based OAuth, stores all four secrets), not the console's Generate button
+- X API is pay-per-use: posts fail if the developer account's credit balance is empty
 
 ### Expenses Tracking System
 Three expense categories are tracked:

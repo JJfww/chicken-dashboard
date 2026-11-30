@@ -1,5 +1,8 @@
 import { requireSession } from './_auth.js';
 import { attachPhotoTags, setPhotoTags } from './_photo-tags.js';
+import { shareMediaOnX } from './_x.js';
+
+const X_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
 export async function onRequestOptions() {
     return new Response(null, {
@@ -60,9 +63,27 @@ export async function onRequestPost(context) {
         const result = await context.env.DB.prepare(
             'INSERT INTO photos (date, filename, r2_key, caption, media_type) VALUES (?, ?, ?, ?, ?)'
         ).bind(date, filename, r2Key, caption || null, mediaType).run();
-        await setPhotoTags(context.env.DB, result.meta.last_row_id, chickenIds);
+        const photoId = result.meta.last_row_id;
+        await setPhotoTags(context.env.DB, photoId, chickenIds);
 
-        return new Response(JSON.stringify({ success: true, id: result.meta.last_row_id }), {
+        // "Also post to X" box: post it now so the admin page can say whether it worked.
+        let x = null;
+        if (formData.get('share_x') === '1') {
+            const names = chickenIds.length
+                ? (await context.env.DB.prepare(
+                    `SELECT COALESCE(display_name, name) AS name FROM chickens WHERE id IN (${chickenIds.map(() => '?').join(',')})`
+                ).bind(...chickenIds).all()).results.map(row => row.name)
+                : [];
+            const smaller = formData.get('x_image');
+            const image = smaller && typeof smaller !== 'string' ? smaller
+                : (X_IMAGE_TYPES.includes(file.type) ? file : null);
+            x = await shareMediaOnX(context.env, {
+                photoId, mediaType, r2Key, size: file.size, contentType: file.type, image,
+                item: { caption: caption || '', chickens: names, date }
+            });
+        }
+
+        return new Response(JSON.stringify({ success: true, id: photoId, x }), {
             status: 200,
             headers: {
                 'Content-Type': 'application/json',

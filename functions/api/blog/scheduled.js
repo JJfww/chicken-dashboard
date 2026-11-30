@@ -1,5 +1,6 @@
 import { jsonResponse, shiftDate } from '../_flock.js';
 import { generateDispatch, editionStart } from './generate.js';
+import { shareOnX } from '../_x.js';
 
 // POST /api/blog/scheduled?date=YYYY-MM-DD, called at 9:30 PM Central by the chicken-scheduler
 // Worker (scheduler/) with the SCHEDULER_TOKEN bearer token, or by hand through the
@@ -34,7 +35,9 @@ export async function onRequestPost(context) {
         const result = await env.DB.prepare(
             'INSERT INTO blog_posts (date, title, content, is_auto_generated) VALUES (?, ?, ?, 1)'
         ).bind(date, dispatch.title, dispatch.content).run();
-        return jsonResponse({ status: 'published', id: result.meta.last_row_id, date, title: dispatch.title });
+        const id = result.meta.last_row_id;
+        context.waitUntil(shareOnX(env, 'dispatch', id, { id, ...dispatch }));
+        return jsonResponse({ status: 'published', id, date, title: dispatch.title });
     } catch (error) {
         return jsonResponse({ error: error.message }, 500);
     }

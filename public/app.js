@@ -472,6 +472,30 @@ if (notesForm) {
     });
 }
 
+// X takes photos up to 5 MB, and phone photos are often bigger, so a checked photo also gets a
+// smaller JPEG copy for X. Returns null if the browser can't read the image (the server then
+// tries the original).
+async function smallerImageForX(file, maxSide = 2048) {
+    try {
+        const url = URL.createObjectURL(file);
+        const img = await new Promise((resolve, reject) => {
+            const image = new Image();
+            image.onload = () => resolve(image);
+            image.onerror = reject;
+            image.src = url;
+        });
+        URL.revokeObjectURL(url);
+        const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+    } catch {
+        return null;
+    }
+}
+
 // Photo Form Submission
 document.getElementById('photo-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -485,12 +509,22 @@ document.getElementById('photo-form').addEventListener('submit', async (e) => {
         return;
     }
 
+    const shareX = document.getElementById('photo-share-x').checked;
+    const isVideo = fileInput.files[0].type.startsWith('video/');
+
     // Show uploading state
     submitBtn.disabled = true;
-    submitBtn.textContent = 'Uploading...';
+    submitBtn.textContent = shareX ? 'Uploading and posting to X...' : 'Uploading...';
 
     const formData = new FormData();
     formData.append('photo', fileInput.files[0]);
+    if (shareX) {
+        formData.append('share_x', '1');
+        if (!isVideo) {
+            const smaller = await smallerImageForX(fileInput.files[0]);
+            if (smaller) formData.append('x_image', smaller, 'x.jpg');
+        }
+    }
     formData.append('caption', caption || '');
     formData.append('date', getCurrentDateCST());
     formData.append('chicken_ids', selectedTagIds(document.getElementById('photo-tag-picker')).join(','));
@@ -503,7 +537,12 @@ document.getElementById('photo-form').addEventListener('submit', async (e) => {
         });
 
         if (response.ok) {
-            showMessage('success', 'Uploaded successfully!');
+            const result = await response.json().catch(() => ({}));
+            if (result.x?.status === 'failed') {
+                showMessage('error', `Uploaded, but posting to X failed: ${result.x.error}`);
+            } else {
+                showMessage('success', result.x?.status === 'posted' ? 'Uploaded and posted to X!' : 'Uploaded successfully!');
+            }
             e.target.reset();
             document.getElementById('photo-preview').innerHTML = '';
             renderTagPicker(document.getElementById('photo-tag-picker'), []);
