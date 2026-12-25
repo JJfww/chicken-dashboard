@@ -3,7 +3,8 @@ import { shareOnX } from './_x.js';
 import { buildScorecard, loadUsFigures, spreadOf, volatilityLevel } from './_us-economy.js';
 import { computeStreak, getTodayCST, isLayer, jsonResponse, loadChickens, reportDateFor, shiftDate } from './_flock.js';
 
-// Real egg counts under satirical economic labels. Indicators use rolling 7-day windows;
+// Real egg counts under satirical economic labels. Indicators use the last 7 full days, ending
+// yesterday, because a day still in progress would always look like a slump;
 // the market report is written once a week on Friday and covers the seven days before it (Friday-Thursday).
 
 const MOLT_HALT_DAYS = 21;
@@ -167,9 +168,10 @@ export async function onRequestGet(context) {
             return report ? jsonResponse(report, 200, { 'Cache-Control': 'public, max-age=3600' }) : jsonResponse({ error: 'No report for that week' }, 404);
         }
         const today = getTodayCST();
-        const thisFrom = shiftDate(today, -6);
-        const prevFrom = shiftDate(today, -13);
-        const prevTo = shiftDate(today, -7);
+        const through = shiftDate(today, -1);
+        const thisFrom = shiftDate(through, -6);
+        const prevFrom = shiftDate(through, -13);
+        const prevTo = shiftDate(through, -7);
 
         const [chickens, eggs, molts] = await Promise.all([
             loadChickens(db, { status: 'active' }),
@@ -187,7 +189,7 @@ export async function onRequestGet(context) {
         const layers = chickens.filter(chicken => isLayer(chicken));
         const exchange = layers.map(chicken => {
             const own = eggs.results.filter(row => row.chicken_id === chicken.id);
-            const current = sumBetween(own, thisFrom, today);
+            const current = sumBetween(own, thisFrom, through);
             const previous = sumBetween(own, prevFrom, prevTo);
             const halted = molting.has(chicken.id);
             const newListing = (firstEggByChicken.get(chicken.id) || '') >= shiftDate(today, -NEW_LISTING_DAYS);
@@ -204,17 +206,17 @@ export async function onRequestGet(context) {
             };
         }).sort((a, b) => b.current - a.current || a.name.localeCompare(b.name));
 
-        const gdp = sumBetween(eggs.results, thisFrom, today);
+        const gdp = sumBetween(eggs.results, thisFrom, through);
         const gdpPrevious = sumBetween(eggs.results, prevFrom, prevTo);
         const employed = exchange.filter(row => row.current > 0).length;
 
-        // Market volatility: spread of daily flock output over the last 14 days.
+        // Market volatility: spread of daily flock output over the last 14 full days.
         const daily = [];
-        for (let date = prevFrom; date <= today; date = shiftDate(date, 1)) {
+        for (let date = prevFrom; date <= through; date = shiftDate(date, 1)) {
             daily.push(sumBetween(eggs.results, date, date));
         }
 
-        const [reserves, flows] = await Promise.all([nationalReserves(db), outflowTotals(db, thisFrom, today)]);
+        const [reserves, flows] = await Promise.all([nationalReserves(db), outflowTotals(db, thisFrom, through)]);
 
         const eggflation = percentChange(gdp, gdpPrevious);
         const indicators = {
@@ -252,6 +254,7 @@ export async function onRequestGet(context) {
 
         return jsonResponse({
             today,
+            through,
             indicators,
             exchange,
             unlisted: chickens.filter(chicken => chicken.is_rooster).map(chicken => chicken.display_name),
