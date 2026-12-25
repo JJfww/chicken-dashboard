@@ -19,6 +19,12 @@ export function weekStartFor(date) {
     return shiftDate(date, -((dayOfWeek + 6) % 7));
 }
 
+// Most recent Friday on or before the date (the Eggconomy report's publication day, stored as week_start).
+export function reportDateFor(date) {
+    const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
+    return shiftDate(date, -((dayOfWeek + 2) % 7));
+}
+
 // 'cream (provisional)' -> { color: 'cream', provisional: true }
 export function parseEggColor(eggColor) {
     const raw = String(eggColor || '').trim();

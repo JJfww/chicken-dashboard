@@ -44,7 +44,7 @@ This is a Cloudflare Pages application with a vanilla JavaScript frontend and Cl
 - `PHOTOS`: R2 bucket binding for chicken-photos
 - `OPENROUTER_API_KEY`: Environment variable for AI chat and blog generation (set via Cloudflare dashboard)
 - `WEATHER_LOG_TOKEN`: Bearer token for protected weather logging endpoint
-- `FRED_API_KEY`: Free key from fredaccount.stlouisfed.org that refreshes the US figures on the Eggconomy scorecard
+- `BEA_API_KEY`: Free Bureau of Economic Analysis key (apps.bea.gov/API/signup) that refreshes GDP and trade on the Eggconomy scorecard
 - `ADMIN_PASSWORD`: Password for admin dashboard authentication (set via Cloudflare dashboard or `wrangler secret put ADMIN_PASSWORD`)
 
 ### Database Schema
@@ -66,7 +66,7 @@ The D1 database contains these tables:
 - `page_visits`: Raw daily visit counts for the public site (date, visits); no visitor details are stored
 - `egg_outflows`: Where eggs went (date, kind `eaten`/`given`/`dogs`, count, notes), plus `stock` rows that record eggs on hand. National Reserves = latest stock count + eggs laid after that day − eggs out logged after the count. Logged from the admin Log tab (Eggs Out card)
 - `market_reports`: Weekly Eggconomy market report (one row per `week_start`, which holds the Friday it was published; covers the seven days before it, Friday-Thursday). Hens' stock symbols live in `chickens.ticker`
-- `us_indicators`: Latest US figure per FRED series (`series`, `date`, `value`, `fetched_on`) for the Eggconomy scorecard
+- `us_figures`: US figures for the Eggconomy scorecard (`name`, `period`, `value`, `fetched_on`, `tried_on`)
 - `recipes`: Weekly egg recipe for "Clucky's Kitchen" (one row per `week_start`, Monday, Central time; `ingredients`/`steps` are JSON arrays)
 - `social_posts`: Posts sent to X as @cluckingtimes (kind `dispatch`/`eggconomy`/`blotter`/`photo`/`video`, ref_key, text, X post_id, status pending/posted/failed, error). UNIQUE (kind, ref_key) so nothing is posted twice; a failed post is not retried automatically
 - `meter_entries`: Generic daily meters (meter key, date, score 0-5, notes). Meter definitions live in `functions/api/_meters.js` (Rudy meter and chick milestones are retired; set `active: true` on a new meter to show its form in admin). Older meter entries were stored as `RUDY_METER::`/`CHICK_MILESTONE::` prefixed notes; those rows remain but are filtered out of notes everywhere.
@@ -104,7 +104,7 @@ All API endpoints follow Cloudflare Pages Functions conventions:
 - `/api/visits` - GET `{ total, today, since }`; POST counts a visit (skipped for logged-in admin sessions). The public page posts at most once per browser per day and never from a browser that has opened admin or visited `/blog.html?notme`
 
 - `/api/egg-outflows` - GET recent eggs-out entries and stock counts; POST (protected) `{ date, kind, count, notes }` adds one, `{ id, delete: true }` removes one
-- `/api/eggconomy` - GET satirical economic indicators from real egg counts (GDP = eggs in the last 7 days, eggflation = % change vs the prior 7 days, eggployment = share of layers who laid, productivity = eggs per hen, volatility, national reserves, domestic consumption/exports/write-offs from `egg_outflows`, trade deficit), the Hensington Stock Eggchange (per-hen 7-day output and change, ratings BUY/HOLD/WATCH/NEW LISTING/TRADING HALTED for molting/UNDER INVESTIGATION/DORMANT), and the weekly AI market report (written on the first request on or after Friday); `?archive=1` lists past reports, `?report=YYYY-MM-DD` returns one. Also returns `scorecard`, Hensington vs. The United States on growth, employment, cost of a dozen eggs, trade, and volatility (`functions/api/_us-economy.js`; US figures come from the FRED API, saved in `us_indicators` and refreshed in the background once a day; without `FRED_API_KEY` the saved figures stay as they are)
+- `/api/eggconomy` - GET satirical economic indicators from real egg counts (GDP = eggs in the last 7 days, eggflation = % change vs the prior 7 days, eggployment = share of layers who laid, productivity = eggs per hen, volatility, national reserves, domestic consumption/exports/write-offs from `egg_outflows`, trade deficit), the Hensington Stock Eggchange (per-hen 7-day output and change, ratings BUY/HOLD/WATCH/NEW LISTING/TRADING HALTED for molting/UNDER INVESTIGATION/DORMANT), and the weekly AI market report (written on the first request on or after Friday); `?archive=1` lists past reports, `?report=YYYY-MM-DD` returns one. Also returns `scorecard`, Hensington vs. The United States on growth, employment, cost of a dozen eggs, trade, and volatility (`functions/api/_us-economy.js`; US figures come from the Bureau of Labor Statistics and, with `BEA_API_KEY`, the Bureau of Economic Analysis; saved in `us_figures` and refreshed in the background on the first request on or after Friday. Don't switch to FRED: its terms forbid storing the data)
 
 #### Expenses Tracking
 - `/api/feed-purchases` - POST to log feed purchases, GET to retrieve recent 50 records

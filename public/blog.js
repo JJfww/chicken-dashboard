@@ -1128,12 +1128,11 @@ function renderMarketReport(report, { past = false } = {}) {
     `;
 }
 
-// "2026-07-01" as the period a US figure covers: "Q3 2026", "Nov 2026" or "Dec 23".
-function formatPeriod(date, unit) {
-    if (unit === 'day') return formatShortDate(date);
-    const [year, month] = date.split('-').map(Number);
-    if (unit === 'quarter') return `Q${Math.ceil(month / 3)} ${year}`;
-    return new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+// The period a US figure covers: "2026Q3" -> "Q3 2026", "2026-11" -> "Nov 2026".
+function formatPeriod(period) {
+    const quarter = period.match(/^(\d{4})Q([1-4])$/);
+    if (quarter) return `Q${quarter[2]} ${quarter[1]}`;
+    return new Date(`${period}-01T12:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 }
 
 const signedPercent = value => `${value > 0 ? '+' : ''}${value}%`;
@@ -1141,29 +1140,29 @@ const tradeWord = value => (value > 0 ? 'surplus' : value < 0 ? 'deficit' : 'bal
 
 const SCORECARD_ROWS = {
     growth: {
-        label: 'Growth', unit: 'quarter',
+        label: 'Growth',
         flock: signedPercent, flockNote: 'Eggs vs the prior 7 days',
         us: signedPercent, usNote: 'Real GDP, annual rate'
     },
     employment: {
-        label: 'Employment', unit: 'month',
+        label: 'Employment',
         flock: value => `${value}%`, flockNote: 'Hens laying this week',
         us: value => `${value.toFixed(1)}%`, usNote: 'Labor force with jobs'
     },
     dozen: {
-        label: 'A dozen eggs', unit: 'month',
+        label: 'A dozen eggs',
         flock: value => `$${value.toFixed(2)}`, flockNote: 'All costs to date ÷ all eggs',
         us: value => `$${value.toFixed(2)}`, usNote: 'Average store price'
     },
     trade: {
-        label: 'Trade', unit: 'month',
+        label: 'Trade',
         flock: value => (value ? `${Math.abs(value)}-egg ${tradeWord(value)}` : 'Balanced'), flockNote: 'Laid minus out, 7 days',
-        us: value => (value ? `$${(Math.abs(value) / 1000).toFixed(1)}B ${tradeWord(value)}` : 'Balanced'), usNote: 'Goods and services'
+        us: value => (value ? `$${(Math.abs(value) / 1e9).toFixed(1)}B ${tradeWord(value)}` : 'Balanced'), usNote: 'Goods and services'
     },
     volatility: {
-        label: 'Volatility', unit: 'day',
+        label: 'Volatility',
         flock: value => value, flockNote: 'Daily output, 14 days',
-        us: value => value, usNote: row => `VIX at ${row.us_index.toFixed(1)}`
+        us: value => value, usNote: 'Egg prices, 12 months to'
     }
 };
 
@@ -1193,7 +1192,7 @@ function renderScorecard(scorecard) {
             <tbody>
                 ${scorecard.rows.map(row => {
                     const text = SCORECARD_ROWS[row.key];
-                    const usNote = row.us === null ? 'Not available' : `${typeof text.usNote === 'function' ? text.usNote(row) : text.usNote}, ${formatPeriod(row.as_of, text.unit)}`;
+                    const usNote = row.us === null ? 'Not available' : `${text.usNote}${row.key === 'volatility' ? '' : ','} ${formatPeriod(row.as_of)}`;
                     return `
                         <tr>
                             <th scope="row">${text.label}${row.winner === 'draw' ? '<span class="scorecard-note">Draw</span>' : ''}</th>
@@ -1203,7 +1202,8 @@ function renderScorecard(scorecard) {
                 }).join('')}
             </tbody>
         </table>
-        <p class="exchange-key">Growth, employment: higher wins · Dozen eggs: cheaper wins · Trade: surplus beats deficit · Volatility: calmer wins. Hen figures cover days; US figures are the latest published. US data: <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED, Federal Reserve Bank of St. Louis</a>. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p>
+        <p class="exchange-key">Growth, employment: higher wins · Dozen eggs: cheaper wins · Trade: surplus beats deficit · Volatility: calmer wins. Hen figures cover days; US figures are updated weekly.</p>
+        <p class="exchange-key">Sources: U.S. Bureau of Labor Statistics (employment, egg prices${scorecard.retrieved ? `; retrieved ${escapeHtml(formatShortDate(scorecard.retrieved))}` : ''}) and U.S. Bureau of Economic Analysis (GDP, trade). This product uses the Bureau of Economic Analysis (BEA) Data API but is not endorsed or certified by BEA.</p>
     `;
 }
 

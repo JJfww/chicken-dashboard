@@ -1,19 +1,13 @@
 import { generateJson } from './_ai.js';
 import { shareOnX } from './_x.js';
-import { buildScorecard, loadUsIndicators } from './_us-economy.js';
-import { computeStreak, getTodayCST, isLayer, jsonResponse, loadChickens, shiftDate } from './_flock.js';
+import { buildScorecard, loadUsFigures, spreadOf, volatilityLevel } from './_us-economy.js';
+import { computeStreak, getTodayCST, isLayer, jsonResponse, loadChickens, reportDateFor, shiftDate } from './_flock.js';
 
 // Real egg counts under satirical economic labels. Indicators use rolling 7-day windows;
 // the market report is written once a week on Friday and covers the seven days before it (Friday-Thursday).
 
 const MOLT_HALT_DAYS = 21;
 const NEW_LISTING_DAYS = 21;
-
-// Most recent Friday on or before the date (the report's publication day, stored as week_start).
-function reportDateFor(date) {
-    const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
-    return shiftDate(date, -((dayOfWeek + 2) % 7));
-}
 
 function sumBetween(rows, from, to) {
     return rows.filter(row => row.date >= from && row.date <= to).reduce((sum, row) => sum + row.count, 0);
@@ -75,7 +69,7 @@ async function costPerDozen(db) {
 // Hensington vs. The United States. Returns null on any failure so the rest of the page still loads.
 async function loadScorecard(context, indicators) {
     try {
-        const [us, dozenCost] = await Promise.all([loadUsIndicators(context), costPerDozen(context.env.DB)]);
+        const [us, dozenCost] = await Promise.all([loadUsFigures(context), costPerDozen(context.env.DB)]);
         return buildScorecard({
             growth: indicators.eggflation,
             employment: indicators.eggployment.workforce ? indicators.eggployment.rate : null,
@@ -219,9 +213,6 @@ export async function onRequestGet(context) {
         for (let date = prevFrom; date <= today; date = shiftDate(date, 1)) {
             daily.push(sumBetween(eggs.results, date, date));
         }
-        const mean = daily.reduce((sum, value) => sum + value, 0) / daily.length;
-        const spread = Math.sqrt(daily.reduce((sum, value) => sum + (value - mean) ** 2, 0) / daily.length);
-        const volatility = mean ? spread / mean : 0;
 
         const [reserves, flows] = await Promise.all([nationalReserves(db), outflowTotals(db, thisFrom, today)]);
 
@@ -233,7 +224,7 @@ export async function onRequestGet(context) {
             sentiment: eggflation === null ? 'Steady' : eggflation >= 5 ? 'Bullish' : eggflation <= -5 ? 'Bearish' : 'Steady',
             eggployment: { employed, workforce: layers.length, rate: layers.length ? Math.round((employed / layers.length) * 100) : 0 },
             productivity: layers.length ? Math.round((gdp / layers.length) * 10) / 10 : 0,
-            volatility: volatility < 0.35 ? 'Low' : volatility < 0.7 ? 'Moderate' : 'High',
+            volatility: volatilityLevel(spreadOf(daily)),
             reserves,
             consumption: flows.eaten,
             exports: flows.given,
