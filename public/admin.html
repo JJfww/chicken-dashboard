@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Hensington Palace - Dashboard</title>
-    <link rel="stylesheet" href="style.css?v=21">
+    <link rel="stylesheet" href="style.css?v=22">
     <style>
         .auth-loading {
             display: flex;
@@ -558,6 +558,12 @@
                         <p class="loading">Loading blog posts...</p>
                     </div>
                 </section>
+
+                <section class="card">
+                    <h2>Posts on X</h2>
+                    <p class="form-hint">What Clucky has posted to @cluckingtimes. X posts can't be edited; post a correction as a reply instead.</p>
+                    <div id="x-posts"><p class="loading">Loading...</p></div>
+                </section>
             </div>
 
             <!-- AI Chat Tab -->
@@ -758,6 +764,6 @@
     </div>
 
     <script src="https://cdn.jsdelivr.net/npm/marked@11.1.1/lib/marked.umd.min.js"></script>
-    <script src="app.js?v=16"></script>
+    <script src="app.js?v=17"></script>
 </body>
 </html>

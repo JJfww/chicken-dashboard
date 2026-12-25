@@ -1128,6 +1128,85 @@ function renderMarketReport(report, { past = false } = {}) {
     `;
 }
 
+// "2026-07-01" as the period a US figure covers: "Q3 2026", "Nov 2026" or "Dec 23".
+function formatPeriod(date, unit) {
+    if (unit === 'day') return formatShortDate(date);
+    const [year, month] = date.split('-').map(Number);
+    if (unit === 'quarter') return `Q${Math.ceil(month / 3)} ${year}`;
+    return new Date(`${date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
+}
+
+const signedPercent = value => `${value > 0 ? '+' : ''}${value}%`;
+const tradeWord = value => (value > 0 ? 'surplus' : value < 0 ? 'deficit' : 'balanced');
+
+const SCORECARD_ROWS = {
+    growth: {
+        label: 'Growth', unit: 'quarter',
+        flock: signedPercent, flockNote: 'Eggs vs the prior 7 days',
+        us: signedPercent, usNote: 'Real GDP, annual rate'
+    },
+    employment: {
+        label: 'Employment', unit: 'month',
+        flock: value => `${value}%`, flockNote: 'Hens laying this week',
+        us: value => `${value.toFixed(1)}%`, usNote: 'Labor force with jobs'
+    },
+    dozen: {
+        label: 'A dozen eggs', unit: 'month',
+        flock: value => `$${value.toFixed(2)}`, flockNote: 'All costs to date ÷ all eggs',
+        us: value => `$${value.toFixed(2)}`, usNote: 'Average store price'
+    },
+    trade: {
+        label: 'Trade', unit: 'month',
+        flock: value => (value ? `${Math.abs(value)}-egg ${tradeWord(value)}` : 'Balanced'), flockNote: 'Laid minus out, 7 days',
+        us: value => (value ? `$${(Math.abs(value) / 1000).toFixed(1)}B ${tradeWord(value)}` : 'Balanced'), usNote: 'Goods and services'
+    },
+    volatility: {
+        label: 'Volatility', unit: 'day',
+        flock: value => value, flockNote: 'Daily output, 14 days',
+        us: value => value, usNote: row => `VIX at ${row.us_index.toFixed(1)}`
+    }
+};
+
+function scorecardVerdict({ flock, us }) {
+    if (flock > us) return 'Hensington Palace wins. The Federal Reserve has declined to comment.';
+    if (us > flock) return 'The United States wins. Hensington Palace is demanding a recount.';
+    return 'A tie. Both sides have claimed victory.';
+}
+
+function renderScorecard(scorecard) {
+    const card = document.getElementById('us-scorecard');
+    const scored = scorecard ? scorecard.flock + scorecard.us + scorecard.draws : 0;
+    card.hidden = !scored;
+    if (!scored) return;
+    const cell = (value, note, won) => `
+        <td class="${won ? 'scorecard-win' : ''}">
+            <span class="scorecard-value">${escapeHtml(value)}${won ? ' <span role="img" aria-label="Winner">🏆</span>' : ''}</span>
+            <span class="scorecard-note">${escapeHtml(note)}</span>
+        </td>`;
+    document.getElementById('us-scorecard-body').innerHTML = `
+        <p class="scorecard-total">Hensington Palace <strong>${scorecard.flock}</strong>, United States <strong>${scorecard.us}</strong>${scorecard.draws ? ` <span class="scorecard-draws">(${plural(scorecard.draws, 'draw')})</span>` : ''}</p>
+        <p class="scorecard-verdict">${scorecardVerdict(scorecard)}</p>
+        <table class="leaderboard scorecard">
+            <thead>
+                <tr><th scope="col">Measure</th><th scope="col">Hensington</th><th scope="col">United States</th></tr>
+            </thead>
+            <tbody>
+                ${scorecard.rows.map(row => {
+                    const text = SCORECARD_ROWS[row.key];
+                    const usNote = row.us === null ? 'Not available' : `${typeof text.usNote === 'function' ? text.usNote(row) : text.usNote}, ${formatPeriod(row.as_of, text.unit)}`;
+                    return `
+                        <tr>
+                            <th scope="row">${text.label}${row.winner === 'draw' ? '<span class="scorecard-note">Draw</span>' : ''}</th>
+                            ${cell(row.flock === null ? '—' : text.flock(row.flock), text.flockNote, row.winner === 'flock')}
+                            ${cell(row.us === null ? '—' : text.us(row.us), usNote, row.winner === 'us')}
+                        </tr>`;
+                }).join('')}
+            </tbody>
+        </table>
+        <p class="exchange-key">Growth, employment: higher wins · Dozen eggs: cheaper wins · Trade: surplus beats deficit · Volatility: calmer wins. Hen figures cover days; US figures are the latest published. US data: <a href="https://fred.stlouisfed.org/" target="_blank" rel="noopener">FRED, Federal Reserve Bank of St. Louis</a>. This product uses the FRED® API but is not endorsed or certified by the Federal Reserve Bank of St. Louis.</p>
+    `;
+}
+
 async function loadMarketArchive(selected) {
     const list = document.getElementById('market-archive-list');
     try {
@@ -1146,6 +1225,7 @@ async function loadEggconomy(week) {
     try {
         const data = await fetchJson('/api/eggconomy');
         const { indicators, exchange, unlisted } = data;
+        renderScorecard(data.scorecard);
 
         const sentimentIcon = { Bullish: '▲', Bearish: '▼', Steady: '◆' }[indicators.sentiment];
         const sentiment = document.getElementById('market-sentiment');

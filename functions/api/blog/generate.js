@@ -1,6 +1,7 @@
 import { requireSession } from '../_auth.js';
 import { METERS, describeMeterEntry } from '../_meters.js';
 import { shiftDate } from '../_flock.js';
+import { aiFields } from '../_ai.js';
 
 export async function onRequestOptions() {
     return new Response(null, {
@@ -168,14 +169,13 @@ Write a delightful dispatch!`;
             'X-Title': 'Chicken Dashboard'
         },
         body: JSON.stringify({
-            // The multi-day editions use the stronger model; it follows the egg-image rule more reliably.
-            model: 'google/gemini-2.5-flash', // flash-lite ignored the egg-image rule
+            // Not a flash-lite model: flash-lite ignored the egg-image rule.
+            ...aiFields(mode === 'day' ? 500 : 1000),
             messages: [
                 { role: 'system', content: systemPrompt },
                 { role: 'user', content: 'Write the blog post!' }
             ],
-            temperature: 0.9, // Higher creativity for fun blog posts
-            max_tokens: mode === 'day' ? 500 : 1000
+            temperature: 0.9 // Higher creativity for fun blog posts
         })
     });
 

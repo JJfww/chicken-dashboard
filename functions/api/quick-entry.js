@@ -1,4 +1,5 @@
 import { requireSession } from './_auth.js';
+import { aiFields } from './_ai.js';
 
 const HEADERS = {
     'Content-Type': 'application/json',
@@ -130,7 +131,7 @@ export async function onRequestPost(context) {
                 'X-Title': 'Chicken Dashboard Quick Entry'
             },
             body: JSON.stringify({
-                model: 'google/gemini-2.5-flash',
+                ...aiFields(500),
                 response_format: { type: 'json_object' },
                 temperature: 0,
                 messages: [

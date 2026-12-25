@@ -6,6 +6,10 @@ main = "index.js"
 compatibility_date = "2024-12-16"
 workers_dev = false
 
+# Keep logs of each run (Workers Logs) so a missed edition can be traced.
+[observability]
+enabled = true
+
 [vars]
 SITE_URL = "https://chicken-dashboard.pages.dev"
 

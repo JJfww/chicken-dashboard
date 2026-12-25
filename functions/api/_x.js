@@ -84,10 +84,11 @@ export async function uploadMedia(env, { size, type, category, readChunk }) {
     return id;
 }
 
-export async function postToX(env, text, mediaIds = []) {
+export async function postToX(env, text, mediaIds = [], replyToPostId = null) {
     requireKeys(env);
     const json = { text };
     if (mediaIds.length) json.media = { media_ids: mediaIds };
+    if (replyToPostId) json.reply = { in_reply_to_tweet_id: String(replyToPostId) };
     return (await xFetch(env, 'POST', `${API}/tweets`, { json })).data.id;
 }
 

@@ -1,7 +1,6 @@
 import { requireSession } from './_auth.js';
 import { TOOL_DEFINITIONS, executeTool } from './_chat-tools.js';
-
-const OPENROUTER_MODEL = 'google/gemini-2.5-flash';
+import { aiFields } from './_ai.js';
 
 const CORS_HEADERS = {
     'Content-Type': 'application/json',
@@ -100,11 +99,10 @@ IMPORTANT: Use the provided tools to query data. Don't guess or make up numbers 
                     'X-Title': 'Chicken Dashboard'
                 },
                 body: JSON.stringify({
-                    model: OPENROUTER_MODEL,
+                    ...aiFields(1000),
                     messages: messages,
                     tools: TOOL_DEFINITIONS,
-                    temperature: 0.7,
-                    max_tokens: 1000
+                    temperature: 0.7
                 })
             });
 
@@ -170,10 +168,9 @@ IMPORTANT: Use the provided tools to query data. Don't guess or make up numbers 
                     'X-Title': 'Chicken Dashboard'
                 },
                 body: JSON.stringify({
-                    model: OPENROUTER_MODEL,
+                    ...aiFields(1000),
                     messages: messages,
-                    temperature: 0.7,
-                    max_tokens: 1000
+                    temperature: 0.7
                 })
             });
 

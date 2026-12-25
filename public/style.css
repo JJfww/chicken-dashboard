@@ -3640,6 +3640,44 @@ button.heat-cell:focus-visible {
     color: var(--text-secondary);
 }
 
+/* Hensington vs. The United States */
+.scorecard-total {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 1.25rem;
+    margin-top: 0.5rem;
+}
+
+.scorecard-draws {
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+.scorecard-verdict {
+    font-family: Georgia, 'Times New Roman', serif;
+    font-style: italic;
+    margin: 0.25rem 0 1rem;
+}
+
+.leaderboard.scorecard td {
+    width: 38%;
+    vertical-align: top;
+}
+
+.leaderboard.scorecard tbody th {
+    vertical-align: top;
+    white-space: normal;
+}
+
+.scorecard-value { display: block; }
+.scorecard-win .scorecard-value { font-weight: 700; }
+
+.scorecard-note {
+    display: block;
+    font-size: 0.75rem;
+    font-weight: 400;
+    color: var(--text-secondary);
+}
+
 .stock-form {
     margin-top: 1.25rem;
     padding-top: 1rem;
@@ -3661,3 +3699,14 @@ button.heat-cell:focus-visible {
 .blog-post {
     scroll-margin-top: 5.5rem;
 }
+
+/* Posts on X (admin Blog tab) */
+.x-post {
+    padding: 12px 0;
+    border-bottom: 1px solid var(--border-color);
+}
+.x-post:last-child { border-bottom: none; }
+.x-post-meta { font-size: 0.85rem; color: var(--text-tertiary); }
+.x-post-text { margin: 6px 0 8px; overflow-wrap: anywhere; }
+.x-correction textarea { width: 100%; box-sizing: border-box; }
+.x-correction .form-hint { margin: 4px 0 8px; }

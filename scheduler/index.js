@@ -3,6 +3,9 @@
 //   Monday and Friday 6 AM: request the recipe and the Eggconomy so they're written
 // The SCHEDULER_TOKEN secret must match the one set on the Pages project.
 
+const RETRIES = 4;
+const RETRY_WAIT_MS = 2 * 60 * 1000; // cron jobs may run up to 15 minutes
+
 function centralNow(time) {
     const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
         timeZone: 'America/Chicago',
@@ -16,11 +19,23 @@ async function run(env, time) {
     const now = centralNow(time);
 
     if (now.hour === 21 && (now.weekday === 'Sun' || now.weekday === 'Wed')) {
-        const response = await fetch(`${env.SITE_URL}/api/blog/scheduled?date=${now.date}`, {
-            method: 'POST',
-            headers: { Authorization: `Bearer ${env.SCHEDULER_TOKEN}` }
-        });
-        console.log(`Blog edition ${now.date}: HTTP ${response.status} ${await response.text()}`);
+        // Retry: an edition was missed twice when a single attempt failed. The endpoint skips a
+        // date that already has a post, so a retry after a slow success never double-posts.
+        for (let attempt = 1; attempt <= RETRIES; attempt++) {
+            try {
+                const response = await fetch(`${env.SITE_URL}/api/blog/scheduled?date=${now.date}`, {
+                    method: 'POST',
+                    headers: { Authorization: `Bearer ${env.SCHEDULER_TOKEN}` }
+                });
+                const body = await response.text();
+                console.log(`Blog edition ${now.date}, attempt ${attempt}: HTTP ${response.status} ${body}`);
+                if (response.ok) return;
+            } catch (error) {
+                console.log(`Blog edition ${now.date}, attempt ${attempt}: ${error.message}`);
+            }
+            if (attempt < RETRIES) await new Promise(resolve => setTimeout(resolve, RETRY_WAIT_MS));
+        }
+        console.error(`Blog edition ${now.date} failed after ${RETRIES} attempts`);
         return;
     }
 

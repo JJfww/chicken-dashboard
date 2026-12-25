@@ -1,5 +1,6 @@
 import { generateJson } from './_ai.js';
 import { shareOnX } from './_x.js';
+import { buildScorecard, loadUsIndicators } from './_us-economy.js';
 import { computeStreak, getTodayCST, isLayer, jsonResponse, loadChickens, shiftDate } from './_flock.js';
 
 // Real egg counts under satirical economic labels. Indicators use rolling 7-day windows;
@@ -31,15 +32,18 @@ function percentChange(current, previous) {
     return previous ? Math.round(((current - previous) / previous) * 100) : null;
 }
 
-// Eggs on hand: the latest stock count, plus eggs laid after that day, minus eggs out after the count
+// Eggs on hand: the latest stock count, plus eggs laid and minus eggs out after the count
 // (later days, or the same day but logged after the count).
 async function nationalReserves(db) {
     const stock = await db.prepare(`
-        SELECT id, date, count FROM egg_outflows WHERE kind = 'stock' ORDER BY date DESC, id DESC LIMIT 1
+        SELECT id, date, count, created_at FROM egg_outflows WHERE kind = 'stock' ORDER BY date DESC, id DESC LIMIT 1
     `).first();
     if (!stock) return null;
     const [laid, out] = await Promise.all([
-        db.prepare('SELECT COALESCE(SUM(count), 0) AS total FROM eggs WHERE date > ?').bind(stock.date).first(),
+        db.prepare(`
+            SELECT COALESCE(SUM(count), 0) AS total FROM eggs
+            WHERE date > ? OR (date = ? AND created_at > ?)
+        `).bind(stock.date, stock.date, stock.created_at).first(),
         db.prepare(`
             SELECT COALESCE(SUM(count), 0) AS total FROM egg_outflows
             WHERE kind != 'stock' AND (date > ? OR (date = ? AND id > ?))
@@ -55,6 +59,34 @@ async function outflowTotals(db, from, to) {
     const totals = { eaten: 0, given: 0, dogs: 0 };
     results.forEach(row => { totals[row.kind] = row.total; });
     return totals;
+}
+
+// What a dozen has cost the palace: all spending to date over all eggs to date (as in /api/stats).
+async function costPerDozen(db) {
+    const row = await db.prepare(`
+        SELECT (SELECT COALESCE(SUM(cost), 0) FROM feed_purchases) +
+               (SELECT COALESCE(SUM(cost), 0) FROM medication) +
+               (SELECT COALESCE(SUM(cost), 0) FROM supplies) AS spent,
+               (SELECT COALESCE(SUM(count), 0) FROM eggs) AS eggs
+    `).first();
+    return row.eggs && row.spent ? Math.round((row.spent / row.eggs) * 1200) / 100 : null;
+}
+
+// Hensington vs. The United States. Returns null on any failure so the rest of the page still loads.
+async function loadScorecard(context, indicators) {
+    try {
+        const [us, dozenCost] = await Promise.all([loadUsIndicators(context), costPerDozen(context.env.DB)]);
+        return buildScorecard({
+            growth: indicators.eggflation,
+            employment: indicators.eggployment.workforce ? indicators.eggployment.rate : null,
+            dozen_cost: dozenCost,
+            trade_balance: 0 - indicators.trade_deficit,
+            volatility: indicators.gdp || indicators.gdp_previous ? indicators.volatility : null
+        }, us);
+    } catch (error) {
+        console.error(`Scorecard: ${error.message}`);
+        return null;
+    }
 }
 
 async function loadReportContext(db, weekStart, chickens) {
@@ -125,7 +157,7 @@ Respond with only a JSON object: {"headline": string, "body": string} with parag
     return { headline: String(report.headline), body: String(report.body) };
 }
 
-// GET /api/eggconomy -> { indicators, exchange, unlisted, report }
+// GET /api/eggconomy -> { indicators, exchange, unlisted, report, scorecard }
 // GET /api/eggconomy?archive=1 -> list of market reports
 // GET /api/eggconomy?report=YYYY-MM-DD -> one past market report
 export async function onRequestGet(context) {
@@ -225,12 +257,15 @@ export async function onRequestGet(context) {
             }
         }
 
+        const scorecard = await loadScorecard(context, indicators);
+
         return jsonResponse({
             today,
             indicators,
             exchange,
             unlisted: chickens.filter(chicken => chicken.is_rooster).map(chicken => chicken.display_name),
-            report
+            report,
+            scorecard
         }, 200, { 'Cache-Control': 'public, max-age=60' });
     } catch (error) {
         return jsonResponse({ error: error.message }, 500);

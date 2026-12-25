@@ -601,6 +601,89 @@ document.getElementById('chat-form').addEventListener('submit', async (e) => {
     }
 });
 
+// ---------- Posts on X (Blog tab) ----------
+const X_KIND_LABELS = { dispatch: 'Dispatch', eggconomy: 'Eggconomy', blotter: 'Blotter', photo: 'Photo', video: 'Video', correction: 'Correction' };
+
+async function loadXPosts() {
+    const box = document.getElementById('x-posts');
+    try {
+        const response = await fetch('/api/x-posts', { credentials: 'include' });
+        const posts = await response.json();
+        if (!response.ok) throw new Error(posts.error || 'Could not load');
+        if (!posts.length) {
+            box.innerHTML = '<p class="loading">Nothing posted yet.</p>';
+            return;
+        }
+        box.innerHTML = '';
+        posts.forEach(post => box.appendChild(renderXPost(post)));
+    } catch (error) {
+        box.innerHTML = `<p class="loading">Couldn't load X posts: ${escapeHtml(error.message)}</p>`;
+    }
+}
+
+function renderXPost(post) {
+    const item = document.createElement('div');
+    item.className = 'x-post';
+    const when = new Date(`${post.created_at.replace(' ', 'T')}Z`).toLocaleString('en-US', {
+        timeZone: 'America/Chicago', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+    });
+    const link = post.post_id ? ` · <a href="https://x.com/cluckingtimes/status/${encodeURIComponent(post.post_id)}" target="_blank" rel="noopener noreferrer">View on X</a>` : '';
+    item.innerHTML = `
+        <div class="x-post-meta">${escapeHtml(X_KIND_LABELS[post.kind] || post.kind)} · ${escapeHtml(when)}${link}${post.status === 'failed' ? ' · <strong>Failed</strong>' : ''}</div>
+        <p class="x-post-text">${escapeHtml(post.text || '')}</p>
+        ${post.status === 'failed' && post.error ? `<p class="form-hint">${escapeHtml(post.error)}</p>` : ''}
+    `;
+    if (post.status === 'posted' && post.kind !== 'correction') {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'btn btn-small';
+        button.textContent = 'Post a correction';
+        button.addEventListener('click', () => {
+            button.remove();
+            item.appendChild(correctionForm(post));
+        });
+        item.appendChild(button);
+    }
+    return item;
+}
+
+function correctionForm(post) {
+    const form = document.createElement('form');
+    form.className = 'x-correction';
+    form.innerHTML = `
+        <textarea rows="3" maxlength="280" required>Correction: </textarea>
+        <p class="form-hint"><span class="x-count">12</span>/280 · Posts as a reply to this post (costs X credits).</p>
+        <button type="submit" class="btn btn-primary btn-small">Post correction to X</button>
+    `;
+    const textarea = form.querySelector('textarea');
+    const count = form.querySelector('.x-count');
+    textarea.addEventListener('input', () => { count.textContent = textarea.value.length; });
+    form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const submit = form.querySelector('button');
+        submit.disabled = true;
+        submit.textContent = 'Posting...';
+        try {
+            const response = await fetch('/api/x-posts', {
+                method: 'POST',
+                credentials: 'include',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ reply_to: post.id, text: textarea.value })
+            });
+            const result = await response.json();
+            if (!response.ok) throw new Error(result.error || 'Failed');
+            showMessage('success', 'Correction posted to X.');
+            loadXPosts();
+        } catch (error) {
+            showMessage('error', `Correction not posted: ${error.message}`);
+            submit.disabled = false;
+            submit.textContent = 'Post correction to X';
+        }
+    });
+    setTimeout(() => textarea.focus(), 0);
+    return form;
+}
+
 // Helper Functions
 function showMessage(type, text) {
     const message = document.createElement('div');
@@ -1382,6 +1465,7 @@ document.querySelectorAll('.tab').forEach(tab => {
         } else if (tabName === 'blog') {
             loadBlogPosts();
             loadAdminRecipe();
+            loadXPosts();
             // Set default date to today
             document.getElementById('blog-date').value = getCurrentDateCST();
         }

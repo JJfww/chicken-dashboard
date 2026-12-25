@@ -37,13 +37,14 @@ This is a Cloudflare Pages application with a vanilla JavaScript frontend and Cl
 - **Backend**: Cloudflare Pages Functions (Workers)
 - **Database**: Cloudflare D1 (SQLite)
 - **Storage**: Cloudflare R2 (for photos and videos)
-- **External APIs**: US National Weather Service (weather data), OpenRouter (AI chat and blog generation via Google Gemini models)
+- **External APIs**: US National Weather Service (weather data), OpenRouter (AI chat and blog generation via Google Gemini models). The model is set once as `AI_MODEL` in `functions/api/_ai.js` (use `aiFields()` for request fields); when OpenRouter retires it, every AI feature fails with a 404, so change it there (poetry uses its own flash-lite model)
 
 ### Key Bindings (wrangler.toml)
 - `DB`: D1 database binding for chicken-dashboard-db
 - `PHOTOS`: R2 bucket binding for chicken-photos
 - `OPENROUTER_API_KEY`: Environment variable for AI chat and blog generation (set via Cloudflare dashboard)
 - `WEATHER_LOG_TOKEN`: Bearer token for protected weather logging endpoint
+- `FRED_API_KEY`: Free key from fredaccount.stlouisfed.org that refreshes the US figures on the Eggconomy scorecard
 - `ADMIN_PASSWORD`: Password for admin dashboard authentication (set via Cloudflare dashboard or `wrangler secret put ADMIN_PASSWORD`)
 
 ### Database Schema
@@ -65,6 +66,7 @@ The D1 database contains these tables:
 - `page_visits`: Raw daily visit counts for the public site (date, visits); no visitor details are stored
 - `egg_outflows`: Where eggs went (date, kind `eaten`/`given`/`dogs`, count, notes), plus `stock` rows that record eggs on hand. National Reserves = latest stock count + eggs laid after that day − eggs out logged after the count. Logged from the admin Log tab (Eggs Out card)
 - `market_reports`: Weekly Eggconomy market report (one row per `week_start`, which holds the Friday it was published; covers the seven days before it, Friday-Thursday). Hens' stock symbols live in `chickens.ticker`
+- `us_indicators`: Latest US figure per FRED series (`series`, `date`, `value`, `fetched_on`) for the Eggconomy scorecard
 - `recipes`: Weekly egg recipe for "Clucky's Kitchen" (one row per `week_start`, Monday, Central time; `ingredients`/`steps` are JSON arrays)
 - `social_posts`: Posts sent to X as @cluckingtimes (kind `dispatch`/`eggconomy`/`blotter`/`photo`/`video`, ref_key, text, X post_id, status pending/posted/failed, error). UNIQUE (kind, ref_key) so nothing is posted twice; a failed post is not retried automatically
 - `meter_entries`: Generic daily meters (meter key, date, score 0-5, notes). Meter definitions live in `functions/api/_meters.js` (Rudy meter and chick milestones are retired; set `active: true` on a new meter to show its form in admin). Older meter entries were stored as `RUDY_METER::`/`CHICK_MILESTONE::` prefixed notes; those rows remain but are filtered out of notes everywhere.
@@ -102,7 +104,7 @@ All API endpoints follow Cloudflare Pages Functions conventions:
 - `/api/visits` - GET `{ total, today, since }`; POST counts a visit (skipped for logged-in admin sessions). The public page posts at most once per browser per day and never from a browser that has opened admin or visited `/blog.html?notme`
 
 - `/api/egg-outflows` - GET recent eggs-out entries and stock counts; POST (protected) `{ date, kind, count, notes }` adds one, `{ id, delete: true }` removes one
-- `/api/eggconomy` - GET satirical economic indicators from real egg counts (GDP = eggs in the last 7 days, eggflation = % change vs the prior 7 days, eggployment = share of layers who laid, productivity = eggs per hen, volatility, national reserves, domestic consumption/exports/write-offs from `egg_outflows`, trade deficit), the Hensington Stock Eggchange (per-hen 7-day output and change, ratings BUY/HOLD/WATCH/NEW LISTING/TRADING HALTED for molting/UNDER INVESTIGATION/DORMANT), and the weekly AI market report (written on the first request on or after Friday); `?archive=1` lists past reports, `?report=YYYY-MM-DD` returns one
+- `/api/eggconomy` - GET satirical economic indicators from real egg counts (GDP = eggs in the last 7 days, eggflation = % change vs the prior 7 days, eggployment = share of layers who laid, productivity = eggs per hen, volatility, national reserves, domestic consumption/exports/write-offs from `egg_outflows`, trade deficit), the Hensington Stock Eggchange (per-hen 7-day output and change, ratings BUY/HOLD/WATCH/NEW LISTING/TRADING HALTED for molting/UNDER INVESTIGATION/DORMANT), and the weekly AI market report (written on the first request on or after Friday); `?archive=1` lists past reports, `?report=YYYY-MM-DD` returns one. Also returns `scorecard`, Hensington vs. The United States on growth, employment, cost of a dozen eggs, trade, and volatility (`functions/api/_us-economy.js`; US figures come from the FRED API, saved in `us_indicators` and refreshed in the background once a day; without `FRED_API_KEY` the saved figures stay as they are)
 
 #### Expenses Tracking
 - `/api/feed-purchases` - POST to log feed purchases, GET to retrieve recent 50 records
@@ -115,7 +117,7 @@ All API endpoints follow Cloudflare Pages Functions conventions:
   - Returns `{ posts, total, hasMore }` for pagination support
 - `/api/blog/generate` - POST to auto-generate blog posts using AI
   - Gathers daily activity from eggs, feeding, free_range, health_observations, photos, notes, and weather
-  - Uses OpenRouter API with Google Gemini 3 Flash Preview model
+  - Uses OpenRouter API with the shared `AI_MODEL`
   - Returns error if no activity found for specified date
   - Sets `is_auto_generated` flag to 1
 - `/api/blog/scheduled` - POST `?date=YYYY-MM-DD` (Bearer `SCHEDULER_TOKEN` or `WEATHER_LOG_TOKEN`) publishes an automatic edition: Wednesday = midweek edition (Monday-Wednesday), Sunday = Sunday edition (Thursday-Sunday plus a Week in Review of Monday-Sunday). Skips dates that already have a post. Called by the `chicken-scheduler` Worker
@@ -259,7 +261,7 @@ The `/api/chat` endpoint uses Gemini function calling to query the database on d
 - `group_by` parameter enables tabular data (e.g., eggs by chicken per week)
 - AI formats results as markdown tables when appropriate
 - All queries are read-only with parameterized SQL
-- Uses Google Gemini 2.0 Flash model via OpenRouter API
+- Uses the shared `AI_MODEL` via OpenRouter API
 
 ### Blog Generation System
 The `/api/blog/generate` endpoint creates AI-generated blog posts:
@@ -267,7 +269,7 @@ The `/api/blog/generate` endpoint creates AI-generated blog posts:
 2. Gathers all activity for that date: eggs (with time and egg color), feeding (with time), free_range, health_observations, photos/videos (with media type labels)
 3. Fetches weather data for the date from weather_logs table
 4. Compiles activity into a detailed context summary including logged times
-5. Sends to OpenRouter API with Google Gemini 3 Flash Preview model (temperature 0.9 for creativity)
+5. Sends to OpenRouter API with the shared `AI_MODEL` (temperature 0.9 for creativity)
 6. AI generates a blog title and markdown-formatted content
 7. If media exists for the date, randomly selects one and prepends it (photos as markdown image, videos as HTML video element)
 8. Stores in `blog_posts` table with `is_auto_generated=1` flag
@@ -320,6 +322,7 @@ The Worker authenticates to `/api/blog/scheduled` with the `SCHEDULER_TOKEN` sec
 `functions/api/_x.js` posts automatically, with no approval step, when something new is published: a scheduled dispatch (`/api/blog/scheduled`), the Friday market report (first `/api/eggconomy` request on or after Friday), and each new Palace Blotter entry. Recipes are not posted. Photos and videos post only when "Also post to X" is checked on the admin upload form; that post happens during the upload request (`shareMediaOnX`) so the admin page shows whether it worked. Photos go up as a browser-made JPEG copy (X's limit is 5 MB); videos are streamed from R2 in 4 MB chunks through X's chunked media upload. Clucky writes the post text via OpenRouter (falls back to the title) and a link to the item is appended. It runs in `context.waitUntil`, so a failed post never breaks the page; check `social_posts` for failures. Manual admin blog posts and Auto-Generate drafts are not posted.
 - Secrets on the Pages project: `X_API_KEY`, `X_API_SECRET` (the developer app's OAuth 1.0a consumer keys) and `X_ACCESS_TOKEN`, `X_ACCESS_SECRET` (@cluckingtimes's token). The developer app is owned by a different X account, so the token comes from `node scripts/x-authorize.mjs` (PIN-based OAuth, stores all four secrets), not the console's Generate button
 - X API is pay-per-use: posts fail if the developer account's credit balance is empty
+- `/api/x-posts` (protected): GET lists the 20 latest `social_posts`; POST `{ reply_to, text }` posts a reply on X to that row's post (kind `correction`). The admin Blog tab's **Posts on X** card uses it: X posts can't be edited, so mistakes get a "Correction:" reply
 
 ### Expenses Tracking System
 Three expense categories are tracked:
