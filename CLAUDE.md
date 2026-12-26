@@ -44,6 +44,7 @@ This is a Cloudflare Pages application with a vanilla JavaScript frontend and Cl
 - `PHOTOS`: R2 bucket binding for chicken-photos
 - `OPENROUTER_API_KEY`: Environment variable for AI chat and blog generation (set via Cloudflare dashboard)
 - `WEATHER_LOG_TOKEN`: Bearer token for protected weather logging endpoint
+- `BLS_API_KEY`: Free Bureau of Labor Statistics key (data.bls.gov/registrationEngine) that refreshes unemployment and egg prices on the Eggconomy scorecard; must be renewed at least once a year
 - `BEA_API_KEY`: Free Bureau of Economic Analysis key (apps.bea.gov/API/signup) that refreshes GDP and trade on the Eggconomy scorecard
 - `ADMIN_PASSWORD`: Password for admin dashboard authentication (set via Cloudflare dashboard or `wrangler secret put ADMIN_PASSWORD`)
 

@@ -1,7 +1,8 @@
 import { getTodayCST, reportDateFor } from './_flock.js';
 
 // Real US figures compared with the flock's own, straight from the agencies that publish them:
-//   Bureau of Labor Statistics (no key; 25 requests a day): unemployment, egg prices
+//   Bureau of Labor Statistics (free BLS_API_KEY secret, renewed yearly): unemployment, egg prices.
+//     Without a key the limit is 25 requests a day, shared with other Cloudflare sites, so it often fails
 //   Bureau of Economic Analysis (free BEA_API_KEY secret): real GDP growth, trade balance
 // Saved in us_figures and refreshed weekly. FRED has all of these too, but its terms forbid storing them.
 const BLS_UNEMPLOYMENT = 'LNS14000000';
@@ -78,11 +79,11 @@ async function fetchJson(url, options = {}) {
     return response.json();
 }
 
-async function fetchBls() {
-    return parseBls(await fetchJson('https://api.bls.gov/publicAPI/v1/timeseries/data/', {
+async function fetchBls(key) {
+    return parseBls(await fetchJson(`https://api.bls.gov/publicAPI/${key ? 'v2' : 'v1'}/timeseries/data/`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ seriesid: [BLS_UNEMPLOYMENT, BLS_EGGS] })
+        body: JSON.stringify({ seriesid: [BLS_UNEMPLOYMENT, BLS_EGGS], ...(key && { registrationkey: key }) })
     }));
 }
 
@@ -120,7 +121,7 @@ async function refresh(env, today, dueBefore) {
     const claimed = new Set(results.map(row => row.name));
 
     const jobs = [];
-    if (BLS_FIGURES.some(name => claimed.has(name))) jobs.push(fetchBls());
+    if (BLS_FIGURES.some(name => claimed.has(name))) jobs.push(fetchBls(env.BLS_API_KEY));
     if (claimed.has('growth')) jobs.push(fetchGrowth(env.BEA_API_KEY, today));
     if (claimed.has('trade')) jobs.push(fetchTrade(env.BEA_API_KEY, today));
 

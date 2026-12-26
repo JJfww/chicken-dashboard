@@ -1203,7 +1203,7 @@ function renderScorecard(scorecard) {
             </tbody>
         </table>
         <p class="exchange-key">Growth, employment: higher wins · Dozen eggs: cheaper wins · Trade: surplus beats deficit · Volatility: calmer wins. Hen figures cover days; US figures are updated weekly.</p>
-        <p class="exchange-key">Sources: U.S. Bureau of Labor Statistics (employment, egg prices${scorecard.retrieved ? `; retrieved ${escapeHtml(formatShortDate(scorecard.retrieved))}` : ''}) and U.S. Bureau of Economic Analysis (GDP, trade). This product uses the Bureau of Economic Analysis (BEA) Data API but is not endorsed or certified by BEA.</p>
+        <p class="exchange-key">Sources: U.S. Bureau of Labor Statistics (employment, egg prices${scorecard.retrieved ? `; retrieved ${escapeHtml(formatShortDate(scorecard.retrieved))}` : ''}) and U.S. Bureau of Economic Analysis (GDP, trade). This product uses the Bureau of Economic Analysis (BEA) Data API but is not endorsed or certified by BEA. BLS.gov cannot vouch for the data or analyses derived from these data after the data have been retrieved from BLS.gov.</p>
     `;
 }
 
