@@ -472,10 +472,10 @@ if (notesForm) {
     });
 }
 
-// X takes photos up to 5 MB, and phone photos are often bigger, so a checked photo also gets a
-// smaller JPEG copy for X. Returns null if the browser can't read the image (the server then
-// tries the original).
-async function smallerImageForX(file, maxSide = 2048) {
+// Redraw a picture as a JPEG no larger than maxSide. Used for the copy sent to X (5 MB limit) and
+// for formats the server can't remove location data from (HEIC, PNG...). Returns null if the
+// browser can't read the image (the server then decides what to do with the original).
+async function redrawAsJpeg(file, maxSide, quality = 0.85) {
     try {
         const url = URL.createObjectURL(file);
         const img = await new Promise((resolve, reject) => {
@@ -489,8 +489,11 @@ async function smallerImageForX(file, maxSide = 2048) {
         const canvas = document.createElement('canvas');
         canvas.width = Math.round(img.naturalWidth * scale);
         canvas.height = Math.round(img.naturalHeight * scale);
-        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
-        return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+        const drawing = canvas.getContext('2d');
+        drawing.fillStyle = '#fff'; // JPEGs have no transparency
+        drawing.fillRect(0, 0, canvas.width, canvas.height);
+        drawing.drawImage(img, 0, 0, canvas.width, canvas.height);
+        return await new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', quality));
     } catch {
         return null;
     }
@@ -517,11 +520,15 @@ document.getElementById('photo-form').addEventListener('submit', async (e) => {
     submitBtn.textContent = shareX ? 'Uploading and posting to X...' : 'Uploading...';
 
     const formData = new FormData();
-    formData.append('photo', fileInput.files[0]);
+    // The server removes location data from JPEGs and videos; other pictures become JPEGs first.
+    const original = fileInput.files[0];
+    const converted = !isVideo && original.type !== 'image/jpeg' ? await redrawAsJpeg(original, 4096, 0.92) : null;
+    if (converted) formData.append('photo', converted, 'photo.jpeg');
+    else formData.append('photo', original);
     if (shareX) {
         formData.append('share_x', '1');
         if (!isVideo) {
-            const smaller = await smallerImageForX(fileInput.files[0]);
+            const smaller = await redrawAsJpeg(original, 2048);
             if (smaller) formData.append('x_image', smaller, 'x.jpg');
         }
     }
@@ -548,7 +555,9 @@ document.getElementById('photo-form').addEventListener('submit', async (e) => {
             renderTagPicker(document.getElementById('photo-tag-picker'), []);
             loadPhotos();
         } else {
-            showMessage('error', 'Failed to upload. Please try again.');
+            // 415: the server couldn't remove the location data, so it didn't save the file
+            const problem = response.status === 415 ? await response.json().catch(() => null) : null;
+            showMessage('error', problem?.error || 'Failed to upload. Please try again.');
         }
     } catch (error) {
         showMessage('error', 'Network error. Please check your connection.');

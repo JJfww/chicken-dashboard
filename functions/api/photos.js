@@ -1,8 +1,7 @@
 import { requireSession } from './_auth.js';
 import { attachPhotoTags, setPhotoTags } from './_photo-tags.js';
 import { shareMediaOnX } from './_x.js';
-
-const X_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+import { ScrubError, planScrub, scrubbedBytes, scrubbedStream } from './_scrub-media.mjs';
 
 export async function onRequestOptions() {
     return new Response(null, {
@@ -15,6 +14,11 @@ export async function onRequestOptions() {
             'Access-Control-Max-Age': '86400'
         }
     });
+}
+
+async function cleanPhoto(file) {
+    const { contentType, patches } = await planScrub(file);
+    return new Blob([await scrubbedBytes(file, patches)], { type: contentType });
 }
 
 export async function onRequestPost(context) {
@@ -43,21 +47,18 @@ export async function onRequestPost(context) {
             });
         }
 
-        // Determine media type from file MIME type
-        const mediaType = file.type.startsWith('video/') ? 'video' : 'photo';
+        // Location data is removed before anything is stored. A file that can't be cleaned is refused.
+        const { mediaType, contentType, patches } = await planScrub(file);
 
         // Generate unique filename
         const timestamp = Date.now();
-        const extension = file.name.split('.').pop();
+        const extension = { 'image/jpeg': 'jpeg', 'video/quicktime': 'mov', 'video/mp4': 'mp4' }[contentType];
         const filename = `${timestamp}.${extension}`;
         const r2Key = `photos/${filename}`;
 
-        // Upload to R2
-        await context.env.PHOTOS.put(r2Key, file.stream(), {
-            httpMetadata: {
-                contentType: file.type
-            }
-        });
+        // Upload to R2 (which needs to know a stream's length up front)
+        const clean = scrubbedStream(file, patches).pipeThrough(new FixedLengthStream(file.size));
+        await context.env.PHOTOS.put(r2Key, clean, { httpMetadata: { contentType } });
 
         // Save media metadata to database
         const result = await context.env.DB.prepare(
@@ -75,10 +76,9 @@ export async function onRequestPost(context) {
                 ).bind(...chickenIds).all()).results.map(row => row.name)
                 : [];
             const smaller = formData.get('x_image');
-            const image = smaller && typeof smaller !== 'string' ? smaller
-                : (X_IMAGE_TYPES.includes(file.type) ? file : null);
+            const image = mediaType === 'photo' ? await cleanPhoto(smaller && typeof smaller !== 'string' ? smaller : file) : null;
             x = await shareMediaOnX(context.env, {
-                photoId, mediaType, r2Key, size: file.size, contentType: file.type, image,
+                photoId, mediaType, r2Key, size: file.size, contentType, image,
                 item: { caption: caption || '', chickens: names, date }
             });
         }
@@ -93,7 +93,7 @@ export async function onRequestPost(context) {
         });
     } catch (error) {
         return new Response(JSON.stringify({ error: error.message }), {
-            status: 500,
+            status: error instanceof ScrubError ? 415 : 500,
             headers: {
                 'Content-Type': 'application/json',
                 'Access-Control-Allow-Origin': 'https://chicken-dashboard.pages.dev',

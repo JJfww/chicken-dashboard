@@ -291,11 +291,13 @@ The public blog is branded as "The Clucking Times" - the official publication co
 ### Photo/Video Storage Flow
 1. Frontend uploads photo or video as FormData to `/api/photos`
 2. Upload button shows "Uploading..." and is disabled to prevent double-submissions
-3. Backend detects media type from MIME type (video/* = 'video', else 'photo')
-4. Backend generates unique filename: `timestamp.extension`
+3. Backend detects media type from the file's first bytes (JPEG = 'photo', MP4/MOV = 'video')
+4. Backend removes location data (`functions/api/_scrub-media.mjs`), then generates unique filename: `timestamp.extension`
 5. Stores file in R2 at `photos/timestamp.extension`
 6. Saves metadata (date, filename, r2_key, caption, media_type) to D1
 7. `/api/photos/[id]` retrieves photo/video from R2 by looking up r2_key in D1
+
+**Location data must never be stored or published.** `_scrub-media.mjs` blanks GPS and other personal metadata in place (no re-encoding, same file size): Exif except orientation, XMP, video headers, GPS tracks, and any video data no track plays (long iPhone videos hide a second copy of the coordinates there). It fails closed: a file it can't clean is refused with a 415, never stored as-is. The admin page converts HEIC/PNG/other pictures to JPEG before upload. Any new upload path must use it. Before adding a photo to `public/images`, run `node scripts/scrub-media.mjs FILE`.
 
 ### Weather Logging System
 The app automatically logs daily weather data via a GitHub Actions cron workflow:
