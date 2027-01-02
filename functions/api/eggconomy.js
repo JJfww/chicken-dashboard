@@ -113,8 +113,9 @@ async function loadReportContext(db, weekStart, chickens) {
         const own = eggs.results.filter(row => row.chicken_id === chicken.id);
         const current = sumBetween(own, from, to);
         const previous = sumBetween(own, priorFrom, shiftDate(from, -1));
-        const streak = computeStreak(own.map(row => row.date), to);
-        lines.push(`${chicken.display_name}${chicken.ticker ? ` (${chicken.ticker})` : ''}: ${current} eggs (prior week ${previous})${streak >= 3 ? `, laying streak ${streak} days` : ''}.`);
+        // Only a streak still running on the week's last day
+        const streak = own.some(row => row.date === to) ? computeStreak(own.map(row => row.date), to) : 0;
+        lines.push(`${chicken.display_name}${chicken.ticker ? ` (${chicken.ticker})` : ''}: ${current} eggs over the full 7-day week, ${current > previous ? 'UP from' : current < previous ? 'DOWN from' : 'unchanged from'} ${previous} the week before.${streak >= 3 ? ` Separately, has laid every day for the last ${streak} days of the record (may reach back before this week; not the period of the egg count).` : ''}`);
     }
     const eggNotes = weekRows.map(row => row.notes).filter(Boolean);
     if (eggNotes.length) lines.push(`Egg notes: ${eggNotes.join(' | ')}`);
@@ -137,6 +138,8 @@ async function generateReport(env, weekStart, chickens) {
 
 Write this week's market report in the deadpan language of serious financial news (markets, earnings, analysts, labor, monetary policy) applied to chickens.
 - Use ONLY the figures and events in the data. Never invent numbers, events, or hen behavior.
+- Each hen's egg count covers the whole 7-day week. A laying streak is a separate fact: never say the eggs were laid "across" or "during" the streak.
+- Credit growth only to hens marked UP, and declines only to hens marked DOWN.
 - Headline: one financial-news headline, under 12 words, reflecting the week's real direction (rally, slump, flat, new entrant, halted trading, etc.).
 - Body: 2-3 short paragraphs, under 130 words total. Start with "HENSINGTON PALACE —". Name specific hens and their numbers.
 - Roosters lay no eggs; treat them as privately held companies, never as producers.
